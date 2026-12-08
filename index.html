@@ -77,6 +77,19 @@
   .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
   .chip{background:var(--card2);color:var(--mut);border:1px solid var(--line);border-radius:99px;padding:6px 11px;font-size:13px}
   .chip.on{background:#15301f;color:var(--acc);border-color:#1f4d2e}
+  .sstag{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.6px;color:var(--warn);margin-bottom:6px}
+  .exb.ss-top,.exb.ss-bot{border-left:3px solid var(--warn)}
+  .exb.ss-top{border-bottom-left-radius:0;border-bottom-right-radius:0;margin-bottom:0}
+  .exb.ss-bot{border-top-left-radius:0;border-top-right-radius:0;margin-top:0;border-top:1px dashed #5a4a20}
+  .sslink{display:block;width:100%;margin-top:8px;background:transparent;border:1px dashed var(--line);color:var(--mut);border-radius:10px;padding:8px;font-size:13px}
+  .sslink.on{border-color:var(--warn);color:var(--warn);background:rgba(245,158,11,.08)}
+  .sel-off{display:block;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px;font-size:13px;color:var(--warn);text-align:center;text-transform:none;letter-spacing:0}
+  .sslink.fl.on{border-color:var(--red);color:#f87171;background:rgba(239,68,68,.08)}
+  .sel-off.fail{color:#f87171}
+  .failp{background:rgba(239,68,68,.12);color:#f87171;font-size:11px;padding:2px 8px;vertical-align:2px}
+  .ssgroup{border-left:3px solid var(--warn)}
+  .sslbl{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;background:rgba(245,158,11,.15);color:var(--warn);font-size:12px;margin-right:8px;vertical-align:1px}
+  .sssep{border-top:1px dashed #5a4a20;margin:14px 0 12px}
   .dots{display:flex;gap:6px;margin:6px 0 4px}
   .dots i{flex:1;height:5px;border-radius:5px;background:var(--line)}
   .dots i.ok{background:var(--acc2)} .dots i.on{background:var(--acc)}
@@ -162,6 +175,12 @@ function lastPerf(name) {
   }
   return null;
 }
+function ssGroups(list) { // [[0],[1,2],[3]] : indices regroupés en supersets
+  const g = [];
+  list.forEach((e, i) => (i && list[i - 1].ss ? g.at(-1).push(i) : g.push([i])));
+  return g;
+}
+const cleanSS = list => list.forEach((e, i) => { if (i === list.length - 1) delete e.ss; });
 function allExerciseNames() {
   const s = new Set();
   db.programs.forEach(p => p.days.forEach(d => d.exercises.forEach(e => e.name && s.add(e.name))));
@@ -186,7 +205,7 @@ function startSession(prog, d) {
     id: uid(), name: d ? d.name : 'Séance libre', program: prog?.name, programId: prog?.id, dayId: d?.id, start: Date.now(),
     exercises: (d?.exercises || []).map(e => {
       const prev = lastPerf(e.name);
-      return { name: e.name, rest: e.rest, sets: Array.from({ length: e.sets }, (_, i) => ({ kg: prev?.[i]?.kg ?? prev?.at(-1)?.kg ?? '', reps: e.reps, done: false })) };
+      return { name: e.name, rest: e.rest, ss: e.ss, fail: e.fail, sets: Array.from({ length: e.sets }, (_, i) => ({ kg: prev?.[i]?.kg ?? prev?.at(-1)?.kg ?? '', reps: e.fail ? '' : e.reps, done: false })) };
     }),
   };
   save(); render();
@@ -219,20 +238,22 @@ function renderSeance() {
   }
   $('#subtitle').innerHTML = `<span class="timer" id="clock">${fmtDur(Date.now() - a.start)}</span> · ${doneSets(a)} séries · ${Math.round(volume(a))} kg`;
   $('#hdr-act').innerHTML = `<div class="row" style="gap:6px"><button class="btn" id="tmr" style="padding:9px 11px">⏱</button><button class="btn acc" id="finish" style="padding:9px 14px">Terminer</button></div>`;
-  app.innerHTML = a.exercises.map((e, ei) => {
-    const prev = lastPerf(e.name);
-    return `<div class="card" data-ex="${ei}">
-      <div class="row between"><h3>${esc(e.name)}</h3><button class="icon" data-exmenu="${ei}">⋯</button></div>
+  const exCard = (ei, label) => {
+    const e = a.exercises[ei], prev = lastPerf(e.name), inSS = !!label;
+    return `<div class="${inSS ? 'ssin' : 'card'}" data-ex="${ei}">
+      <div class="row between"><h3>${label ? `<span class="sslbl">${label}</span>` : ''}${esc(e.name)}${e.fail ? ' <span class="pill failp">🔥 échec</span>' : ''}</h3><button class="icon" data-exmenu="${ei}">⋯</button></div>
       ${prev ? `<div class="prev">Dernière fois : ${prev.map(s => `${s.kg || 0}×${s.reps}`).join(' · ')}</div>` : ''}
       <div class="lbl"><span>#</span><span>kg</span><span>reps</span><span></span></div>
       ${e.sets.map((s, si) => `<div class="set ${s.done ? 'done' : ''}">
         <span class="n">${si + 1}</span>
         <input inputmode="decimal" value="${esc(s.kg)}" placeholder="0" data-f="kg" data-ei="${ei}" data-si="${si}">
-        <input inputmode="numeric" value="${esc(s.reps)}" placeholder="0" data-f="reps" data-ei="${ei}" data-si="${si}">
+        <input inputmode="numeric" value="${esc(s.reps)}" placeholder="${e.fail ? 'échec' : '0'}" data-f="reps" data-ei="${ei}" data-si="${si}">
         <button class="chk" data-done="${ei},${si}">✓</button></div>`).join('')}
-      <div class="row between" style="margin-top:8px"><button class="btn ghost" data-addset="${ei}">+ Série</button><button class="pill" style="border:0" data-restnow="${ei}">⏱ Repos ${fmtClock(e.rest || 90)}</button></div>
+      <div class="row between" style="margin-top:8px"><button class="btn ghost" data-addset="${ei}">+ Série</button>${e.ss ? '<span class="pill">↓ enchaîne sans repos</span>' : `<button class="pill" style="border:0" data-restnow="${ei}">⏱ Repos ${fmtClock(e.rest || 90)}</button>`}</div>
     </div>`;
-  }).join('') + `
+  };
+  app.innerHTML = ssGroups(a.exercises).map(g => g.length === 1 ? exCard(g[0])
+    : `<div class="card ssgroup"><span class="sstag">🔗 SUPERSET · ${g.length} exercices</span>${g.map((ei, k) => exCard(ei, 'ABCDEFG'[k])).join('<div class="sssep"></div>')}</div>`).join('') + `
     <button class="btn block" id="addex" style="margin-top:4px">+ Ajouter un exercice</button>
     <button class="btn red block" id="cancel" style="margin-top:22px">Abandonner la séance</button>`;
 
@@ -240,7 +261,11 @@ function renderSeance() {
   app.querySelectorAll('[data-done]').forEach(b => b.onclick = () => {
     const [ei, si] = b.dataset.done.split(',').map(Number), s = a.exercises[ei].sets[si];
     s.done = !s.done;
-    if (s.done) { if (!s.reps) s.reps = 0; startRest(a.exercises[ei].rest || 90); navigator.vibrate?.(30); }
+    if (s.done) {
+      if (!s.reps) s.reps = 0; navigator.vibrate?.(30);
+      const e = a.exercises[ei];
+      if (e.ss) { stopRest(); toast(`↓ Enchaîne : ${a.exercises[ei + 1].name}`); } else startRest(e.rest || 90);
+    }
     save(); renderSeance();
   });
   app.querySelectorAll('[data-addset]').forEach(b => b.onclick = () => {
@@ -264,13 +289,15 @@ function exMenu(ei) {
       <button class="btn" id="m-up" ${ei === 0 ? 'disabled' : ''}>↑ Monter</button>
       <button class="btn" id="m-delset" ${e.sets.length < 2 ? 'disabled' : ''}>− Série</button>
     </div>
+    ${ei < a.exercises.length - 1 ? `<button class="sslink ${e.ss ? 'on' : ''}" id="m-ss" style="margin-top:12px">🔗 ${e.ss ? 'Retirer le superset avec le suivant' : 'Superset avec l’exercice suivant'}</button>` : ''}
     <button class="btn red block" id="m-del" style="margin-top:12px">Supprimer l’exercice</button>
     <button class="btn acc block" id="m-ok" style="margin-top:8px">OK</button>`);
   const close = () => { e.rest = num($('#m-rest').value) || 90; save(); $('#dlg').close(); renderSeance(); };
   $('#m-ok').onclick = close;
-  $('#m-up').onclick = () => { a.exercises.splice(ei - 1, 0, a.exercises.splice(ei, 1)[0]); close(); };
+  $('#m-up').onclick = () => { a.exercises.splice(ei - 1, 0, a.exercises.splice(ei, 1)[0]); cleanSS(a.exercises); close(); };
   $('#m-delset').onclick = () => { e.sets.pop(); close(); };
-  $('#m-del').onclick = () => { a.exercises.splice(ei, 1); save(); $('#dlg').close(); renderSeance(); };
+  $('#m-ss') && ($('#m-ss').onclick = () => { e.ss = !e.ss; close(); });
+  $('#m-del').onclick = () => { if (ei && !e.ss) delete a.exercises[ei - 1].ss; a.exercises.splice(ei, 1); cleanSS(a.exercises); save(); $('#dlg').close(); renderSeance(); };
 }
 
 function finishSession() {
@@ -284,7 +311,9 @@ function finishSession() {
   $('#f-back').onclick = () => $('#dlg').close();
   $('#f-ok').onclick = () => {
     a.end = Date.now(); a.note = $('#note').value.trim();
-    a.exercises = a.exercises.map(e => ({ ...e, sets: e.sets.filter(s => s.done) })).filter(e => e.sets.length);
+    a.exercises = a.exercises.map(e => ({ ...e, sets: e.sets.filter(s => s.done) }));
+    a.exercises.forEach((e, i) => { if (!e.sets.length && i) a.exercises[i - 1].ss = a.exercises[i - 1].ss && e.ss; });
+    a.exercises = a.exercises.filter(e => e.sets.length); cleanSS(a.exercises);
     const prs = a.exercises.filter(e => { const best = bestOf(e.name); return best && Math.max(...e.sets.map(s => num(s.kg))) > best; }).map(e => e.name);
     db.sessions.push(a); db.active = null; stopRest(); save();
     $('#dlg').close(); tab = 'historique'; render();
@@ -401,13 +430,17 @@ function renderEditProg() {
       <div class="chips">${DAY_NAMES.map(n => `<button class="chip ${d.name === n ? 'on' : ''}" data-chip="${di}">${n}</button>`).join('')}</div>
       ${wiz ? '<h2 style="margin-top:18px">Exercices</h2>' : ''}
       ${d.exercises.length ? '' : '<p class="small mut" style="margin:6px 0 0">Aucun exercice pour l’instant.</p>'}
-      ${d.exercises.map((e, i) => `<div class="exb">
+      ${d.exercises.map((e, i) => `<div class="exb ${e.ss ? 'ss-top' : ''} ${d.exercises[i - 1]?.ss ? 'ss-bot' : ''}">
+        ${e.ss && !d.exercises[i - 1]?.ss ? '<span class="sstag">🔗 SUPERSET</span>' : ''}
         <div class="row"><input list="exnames" value="${esc(e.name)}" data-di="${di}" data-i="${i}" data-k="name" placeholder="Exercice ${i + 1}"><button class="icon" data-rm="${di},${i}">✕</button></div>
         <div class="exf">
           <label>Séries<input type="number" inputmode="numeric" min="1" value="${e.sets}" data-di="${di}" data-i="${i}" data-k="sets"></label>
-          <label>Reps<input type="number" inputmode="numeric" min="1" value="${e.reps}" data-di="${di}" data-i="${i}" data-k="reps"></label>
-          <label>Repos${restSelect(e.rest || 90, `data-di="${di}" data-i="${i}" data-k="rest"`)}</label>
-        </div></div>`).join('')}
+          <label>Reps${e.fail ? '<span class="sel-off fail">échec</span>' : `<input type="number" inputmode="numeric" min="1" value="${e.reps}" data-di="${di}" data-i="${i}" data-k="reps">`}</label>
+          <label>${d.exercises[i - 1]?.ss && !e.ss ? 'Repos après' : 'Repos'}${e.ss ? '<span class="sel-off">enchaîner</span>' : restSelect(e.rest || 90, `data-di="${di}" data-i="${i}" data-k="rest"`)}</label>
+        </div>
+        <button class="sslink fl ${e.fail ? 'on' : ''}" data-fail="${di},${i}">🔥 ${e.fail ? 'Jusqu’à l’échec' : 'Reps jusqu’à l’échec'}</button>
+        ${i < d.exercises.length - 1 ? `<button class="sslink ${e.ss ? 'on' : ''}" data-ss="${di},${i}">🔗 ${e.ss ? 'En superset avec l’exercice suivant' : 'Faire en superset avec le suivant'}</button>` : ''}
+        </div>`).join('')}
       <button class="btn ${wiz ? 'block' : 'ghost'}" data-addex="${di}" style="margin-top:10px">+ Ajouter un exercice</button>
     </div>`; }).join('')}
     <datalist id="exnames">${allExerciseNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
@@ -425,7 +458,9 @@ function renderEditProg() {
   app.querySelectorAll('.exb [data-k]').forEach(i => i[i.tagName === 'SELECT' ? 'onchange' : 'oninput'] = () => {
     const k = i.dataset.k; p.days[i.dataset.di].exercises[i.dataset.i][k] = k === 'name' ? i.value : num(i.value);
   });
-  app.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { const [di, i] = b.dataset.rm.split(','); p.days[di].exercises.splice(i, 1); renderEditProg(); });
+  app.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { const [di, i] = b.dataset.rm.split(','); p.days[di].exercises.splice(i, 1); cleanSS(p.days[di].exercises); renderEditProg(); });
+  app.querySelectorAll('[data-fail]').forEach(b => b.onclick = () => { const [di, i] = b.dataset.fail.split(','), e = p.days[di].exercises[i]; e.fail = !e.fail; renderEditProg(); });
+  app.querySelectorAll('[data-ss]').forEach(b => b.onclick = () => { const [di, i] = b.dataset.ss.split(','), e = p.days[di].exercises[i]; e.ss = !e.ss; renderEditProg(); });
   app.querySelectorAll('[data-rmday]').forEach(b => b.onclick = () => { p.days.splice(+b.dataset.rmday, 1); renderEditProg(); });
   app.querySelectorAll('[data-addex]').forEach(b => b.onclick = () => {
     const di = +b.dataset.addex; p.days[di].exercises.push(ex('', 3, 10)); renderEditProg();
@@ -436,7 +471,7 @@ function renderEditProg() {
   $('#psave') && ($('#psave').onclick = () => {
     p.name = p.name.trim() || 'Mon programme';
     p.days = p.days.map((d, i) => ({ ...d, name: d.name.trim() || `Jour ${i + 1}`,
-      exercises: d.exercises.filter(e => e.name.trim()).map(e => ({ name: e.name.trim(), sets: Math.max(1, e.sets || 3), reps: e.reps || 10, rest: e.rest || 90 })) }));
+      exercises: (l => (cleanSS(l), l))(d.exercises.filter(e => e.name.trim()).map(e => ({ name: e.name.trim(), sets: Math.max(1, e.sets || 3), reps: e.reps || 10, rest: e.rest || 90, ...(e.ss ? { ss: true } : {}), ...(e.fail ? { fail: true } : {}) }))) }));
     delete p.isNew; delete p.step;
     const i = db.programs.findIndex(x => x.id === p.id);
     i >= 0 ? db.programs[i] = p : db.programs.push(p);
@@ -491,7 +526,7 @@ function renderHistorique() {
   if (!list.length) { app.innerHTML = '<div class="empty">Aucune séance pour l’instant.<br>Lance ta première depuis l’onglet Séance.</div>'; return; }
   app.innerHTML = list.map(s => `<details class="card">
       <summary class="row between"><div><b>${esc(s.name)}</b>${s.program ? ` <span class="small mut">· ${esc(s.program)}</span>` : ''}<div class="small mut">${fmtDate(s.start)} · ${fmtDur((s.end || s.start) - s.start)} · ${doneSets(s)} séries · ${Math.round(volume(s))} kg</div></div><span class="mut">›</span></summary>
-      ${s.exercises.map(e => `<div style="margin-top:10px"><b class="small">${esc(e.name)}</b><div class="small mut">${e.sets.map(x => `${x.kg || 0} kg × ${x.reps}`).join(' · ')}</div></div>`).join('')}
+      ${s.exercises.map(e => `<div style="margin-top:10px"><b class="small">${esc(e.name)}${e.ss ? ' <span class="mut">🔗</span>' : ''}${e.fail ? ' <span class="mut">🔥</span>' : ''}</b><div class="small mut">${e.sets.map(x => `${x.kg || 0} kg × ${x.reps}`).join(' · ')}</div></div>`).join('')}
       ${s.note ? `<p class="small" style="margin:10px 0 0">📝 ${esc(s.note)}</p>` : ''}
       <div class="row" style="margin-top:10px;gap:8px"><button class="btn" style="flex:1" data-again="${s.id}">Refaire</button><button class="btn red" data-del="${s.id}">Supprimer</button></div>
     </details>`).join('');
@@ -499,7 +534,7 @@ function renderHistorique() {
   app.querySelectorAll('[data-again]').forEach(b => b.onclick = () => {
     if (db.active) return toast('Une séance est déjà en cours');
     const s = db.sessions.find(x => x.id === b.dataset.again);
-    db.active = { id: uid(), name: s.name, program: s.program, programId: s.programId, dayId: s.dayId, start: Date.now(), exercises: s.exercises.map(e => ({ name: e.name, rest: e.rest || 90, sets: e.sets.map(x => ({ kg: x.kg, reps: x.reps, done: false })) })) };
+    db.active = { id: uid(), name: s.name, program: s.program, programId: s.programId, dayId: s.dayId, start: Date.now(), exercises: s.exercises.map(e => ({ name: e.name, rest: e.rest || 90, ss: e.ss, fail: e.fail, sets: e.sets.map(x => ({ kg: x.kg, reps: x.reps, done: false })) })) };
     save(); tab = 'seance'; render();
   });
 }
