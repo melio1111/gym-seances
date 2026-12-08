@@ -69,9 +69,15 @@
   .bar i{display:block;height:100%;background:var(--acc)}
   dialog{background:var(--card);color:var(--txt);border:0;border-radius:18px;width:min(92vw,460px);padding:18px}
   dialog::backdrop{background:rgba(0,0,0,.6)}
-  .ex-edit{display:grid;grid-template-columns:1fr 54px 54px 64px 30px;gap:6px;align-items:center;margin-top:6px}
-  .ex-edit input{padding:8px 6px;font-size:14px}
-  .ex-edit input[type=number]{text-align:center}
+  .exb{background:var(--card2);border-radius:12px;padding:10px;margin-top:10px}
+  .exb input,.exb select{background:var(--bg);padding:9px;font-size:15px}
+  .exf{display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:8px;margin-top:8px}
+  .exf label{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.4px;display:flex;flex-direction:column;gap:4px}
+  .exf input{text-align:center}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .chip{background:var(--card2);color:var(--mut);border:1px solid var(--line);border-radius:99px;padding:6px 11px;font-size:13px}
+  .chip.on{background:#15301f;color:var(--acc);border-color:#1f4d2e}
+  .step{width:52px;height:52px;font-size:26px;padding:0}
   .chart{width:100%;height:170px;display:block}
   .empty{text-align:center;color:var(--mut);padding:30px 10px}
   .timer{font-variant-numeric:tabular-nums}
@@ -85,7 +91,7 @@
 <main id="app"></main>
 
 <div id="rest">
-  <div style="flex:1"><div class="small mut">Repos</div><div class="t" id="rest-t">0:00</div><div class="bar"><i id="rest-bar"></i></div></div>
+  <div style="flex:1"><div class="small mut" id="rest-l">Repos</div><div class="t" id="rest-t">0:00</div><div class="bar"><i id="rest-bar"></i></div></div>
   <button data-rest="-15">−15</button><button data-rest="15">+15</button><button data-rest="stop">OK</button>
 </div>
 
@@ -105,11 +111,17 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ex = (name, sets, reps, rest = 90) => ({ name, sets, reps, rest });
 
+const day = (name, exercises) => ({ id: uid(), name, exercises });
+const DAY_NAMES = ['Push', 'Pull', 'Legs', 'Upper', 'Lower', 'Full body', 'Pecs', 'Dos', 'Épaules', 'Bras', 'Cardio'];
+const REST_OPTS = [30, 45, 60, 75, 90, 120, 150, 180, 240, 300];
+
 const DEFAULT = {
   programs: [
-    { id: uid(), name: 'Push (pecs, épaules, triceps)', exercises: [ex('Développé couché',4,8,120), ex('Développé incliné haltères',3,10), ex('Développé militaire',3,8,120), ex('Élévations latérales',3,15,60), ex('Extension triceps poulie',3,12,60)] },
-    { id: uid(), name: 'Pull (dos, biceps)', exercises: [ex('Tractions',4,8,120), ex('Rowing barre',4,8,120), ex('Tirage vertical',3,10), ex('Face pull',3,15,60), ex('Curl haltères',3,12,60)] },
-    { id: uid(), name: 'Jambes', exercises: [ex('Squat',4,6,150), ex('Soulevé de terre roumain',3,8,120), ex('Presse à cuisses',3,12), ex('Leg curl',3,12,60), ex('Mollets debout',4,15,60)] },
+    { id: uid(), name: 'Push / Pull / Legs', days: [
+      day('Push', [ex('Développé couché',4,8,120), ex('Développé incliné haltères',3,10), ex('Développé militaire',3,8,120), ex('Élévations latérales',3,15,60), ex('Extension triceps poulie',3,12,60)]),
+      day('Pull', [ex('Tractions',4,8,120), ex('Rowing barre',4,8,120), ex('Tirage vertical',3,10), ex('Face pull',3,15,60), ex('Curl haltères',3,12,60)]),
+      day('Legs', [ex('Squat',4,6,150), ex('Soulevé de terre roumain',3,8,120), ex('Presse à cuisses',3,12), ex('Leg curl',3,12,60), ex('Mollets debout',4,15,60)]),
+    ] },
   ],
   sessions: [],
   active: null,
@@ -117,6 +129,15 @@ const DEFAULT = {
 
 let db;
 try { db = JSON.parse(localStorage.getItem(KEY)) || structuredClone(DEFAULT); } catch { db = structuredClone(DEFAULT); }
+migrate();
+// Ancien format (un programme = une liste d'exercices) → un programme avec un jour par ancien programme
+function migrate() {
+  const old = db.programs.filter(p => !p.days);
+  if (!old.length) return;
+  db.programs = db.programs.filter(p => p.days);
+  db.programs.push({ id: uid(), name: 'Mon programme', days: old.map(p => day(p.name, p.exercises || [])) });
+  localStorage.setItem(KEY, JSON.stringify(db));
+}
 const save = () => localStorage.setItem(KEY, JSON.stringify(db));
 if (navigator.storage?.persist) navigator.storage.persist();
 
@@ -142,7 +163,7 @@ function lastPerf(name) {
 }
 function allExerciseNames() {
   const s = new Set();
-  db.programs.forEach(p => p.exercises.forEach(e => s.add(e.name)));
+  db.programs.forEach(p => p.days.forEach(d => d.exercises.forEach(e => e.name && s.add(e.name))));
   db.sessions.forEach(x => x.exercises.forEach(e => s.add(e.name)));
   return [...s].sort((a, b) => a.localeCompare(b, 'fr'));
 }
@@ -159,10 +180,10 @@ function render() {
 }
 
 /* ---------- Séance ---------- */
-function startSession(prog) {
+function startSession(prog, d) {
   db.active = {
-    id: uid(), name: prog ? prog.name : 'Séance libre', start: Date.now(),
-    exercises: (prog?.exercises || []).map(e => {
+    id: uid(), name: d ? d.name : 'Séance libre', program: prog?.name, programId: prog?.id, dayId: d?.id, start: Date.now(),
+    exercises: (d?.exercises || []).map(e => {
       const prev = lastPerf(e.name);
       return { name: e.name, rest: e.rest, sets: Array.from({ length: e.sets }, (_, i) => ({ kg: prev?.[i]?.kg ?? prev?.at(-1)?.kg ?? '', reps: e.reps, done: false })) };
     }),
@@ -177,16 +198,23 @@ function renderSeance() {
     const last = db.sessions.at(-1);
     $('#subtitle').textContent = last ? `Dernière séance : ${fmtDate(last.start)}` : 'Prêt à t’entraîner ?';
     app.innerHTML = `
-      <div class="card"><h2>Démarrer une séance</h2><p class="mut small" style="margin:4px 0 6px">Choisis un programme : les charges de ta dernière séance sont pré-remplies.</p>
-        ${db.programs.map(p => `<button class="btn block" style="margin-top:8px;text-align:left;display:flex;justify-content:space-between" data-start="${p.id}"><span>${esc(p.name)}</span><span class="mut">${p.exercises.length} exos ›</span></button>`).join('')}
-        <button class="btn acc block" style="margin-top:12px" data-start="free">+ Séance libre</button>
-      </div>
+      ${db.programs.map(p => {
+        const next = nextDay(p);
+        return `<div class="card"><h2>${esc(p.name)}</h2><p class="mut small" style="margin:2px 0 4px">Choisis ton jour : les charges de la dernière fois sont pré-remplies.</p>
+        ${p.days.map(d => `<button class="btn block" style="margin-top:8px;text-align:left;display:flex;justify-content:space-between;align-items:center${d.id === next ? ';outline:2px solid var(--acc)' : ''}" data-start="${p.id},${d.id}">
+          <span>${esc(d.name)} ${d.id === next ? '<span class="pill acc" style="margin-left:4px">à faire</span>' : ''}</span><span class="mut small">${d.exercises.length} exos ›</span></button>`).join('')}</div>`;
+      }).join('')}
+      <div class="row" style="gap:8px"><button class="btn block" data-start="free">+ Séance libre</button><button class="btn block" id="timerbtn">⏱ Minuteur</button></div>
       ${weekCard()}`;
-    app.querySelectorAll('[data-start]').forEach(b => b.onclick = () => startSession(db.programs.find(p => p.id === b.dataset.start)));
+    app.querySelectorAll('[data-start]').forEach(b => b.onclick = () => {
+      const [pid, did] = b.dataset.start.split(','), p = db.programs.find(x => x.id === pid);
+      startSession(p, p?.days.find(d => d.id === did));
+    });
+    $('#timerbtn').onclick = timerDlg;
     return;
   }
   $('#subtitle').innerHTML = `<span class="timer" id="clock">${fmtDur(Date.now() - a.start)}</span> · ${doneSets(a)} séries · ${Math.round(volume(a))} kg`;
-  $('#hdr-act').innerHTML = `<button class="btn acc" id="finish" style="padding:9px 14px">Terminer</button>`;
+  $('#hdr-act').innerHTML = `<div class="row" style="gap:6px"><button class="btn" id="tmr" style="padding:9px 11px">⏱</button><button class="btn acc" id="finish" style="padding:9px 14px">Terminer</button></div>`;
   app.innerHTML = a.exercises.map((e, ei) => {
     const prev = lastPerf(e.name);
     return `<div class="card" data-ex="${ei}">
@@ -198,7 +226,7 @@ function renderSeance() {
         <input inputmode="decimal" value="${esc(s.kg)}" placeholder="0" data-f="kg" data-ei="${ei}" data-si="${si}">
         <input inputmode="numeric" value="${esc(s.reps)}" placeholder="0" data-f="reps" data-ei="${ei}" data-si="${si}">
         <button class="chk" data-done="${ei},${si}">✓</button></div>`).join('')}
-      <div class="row between" style="margin-top:8px"><button class="btn ghost" data-addset="${ei}">+ Série</button><span class="pill">Repos ${fmtClock(e.rest || 90)}</span></div>
+      <div class="row between" style="margin-top:8px"><button class="btn ghost" data-addset="${ei}">+ Série</button><button class="pill" style="border:0" data-restnow="${ei}">⏱ Repos ${fmtClock(e.rest || 90)}</button></div>
     </div>`;
   }).join('') + `
     <button class="btn block" id="addex" style="margin-top:4px">+ Ajouter un exercice</button>
@@ -219,13 +247,15 @@ function renderSeance() {
   $('#addex').onclick = () => pickExercise(name => { const p = lastPerf(name); a.exercises.push({ name, rest: 90, sets: [{ kg: p?.[0]?.kg ?? '', reps: p?.[0]?.reps ?? 10, done: false }] }); save(); renderSeance(); });
   $('#cancel').onclick = () => confirmDlg('Abandonner cette séance ? Rien ne sera enregistré.', () => { db.active = null; stopRest(); save(); render(); });
   $('#finish').onclick = finishSession;
+  $('#tmr').onclick = timerDlg;
+  app.querySelectorAll('[data-restnow]').forEach(b => b.onclick = () => startRest(a.exercises[b.dataset.restnow].rest || 90));
 }
 
 function exMenu(ei) {
   const a = db.active, e = a.exercises[ei];
   openDlg(`<h2>${esc(e.name)}</h2>
-    <label class="small mut" style="display:block;margin-top:12px">Temps de repos (secondes)</label>
-    <input id="m-rest" type="number" inputmode="numeric" value="${e.rest || 90}">
+    <label class="small mut" style="display:block;margin-top:12px">Temps de repos</label>
+    ${restSelect(e.rest || 90, 'id="m-rest"')}
     <div class="row" style="margin-top:12px;gap:8px">
       <button class="btn" id="m-up" ${ei === 0 ? 'disabled' : ''}>↑ Monter</button>
       <button class="btn" id="m-delset" ${e.sets.length < 2 ? 'disabled' : ''}>− Série</button>
@@ -277,7 +307,7 @@ function weekCard() {
 
 /* ---------- Minuteur de repos ---------- */
 let restEnd = 0, restTotal = 0, restTick = null, beeped = false;
-function startRest(sec) { restTotal = sec; restEnd = Date.now() + sec * 1000; beeped = false; $('#rest').classList.add('show'); clearInterval(restTick); restTick = setInterval(tickRest, 250); tickRest(); }
+function startRest(sec, label = 'Repos') { $('#rest-l').textContent = label; restTotal = sec; restEnd = Date.now() + sec * 1000; beeped = false; $('#rest').classList.add('show'); clearInterval(restTick); restTick = setInterval(tickRest, 250); tickRest(); }
 function stopRest() { clearInterval(restTick); $('#rest').classList.remove('show', 'over'); }
 function tickRest() {
   const left = Math.round((restEnd - Date.now()) / 1000);
@@ -306,55 +336,116 @@ setInterval(() => { const c = $('#clock'); if (c && db.active) c.textContent = f
 function renderProgrammes() {
   $('#title').textContent = 'Programmes';
   if (editProg) return renderEditProg();
-  app.innerHTML = `<div class="card">${db.programs.length ? db.programs.map(p => `
-      <div class="list-item"><div><b>${esc(p.name)}</b><div class="small mut">${p.exercises.map(e => esc(e.name)).join(' · ') || 'Aucun exercice'}</div></div>
-      <button class="btn ghost" data-edit="${p.id}">Modifier</button></div>`).join('') : '<div class="empty">Aucun programme</div>'}</div>
-    <button class="btn acc block" id="newprog">+ Nouveau programme</button>
+  app.innerHTML = `${db.programs.length ? db.programs.map(p => `<div class="card">
+      <div class="row between"><h2>${esc(p.name)}</h2><button class="btn ghost" data-edit="${p.id}">Modifier</button></div>
+      <div class="small mut">${p.days.length} jour${p.days.length > 1 ? 's' : ''}</div>
+      ${p.days.map((d, i) => `<div class="list-item"><div><b>J${i + 1} · ${esc(d.name)}</b><div class="small mut">${d.exercises.map(e => esc(e.name)).join(' · ') || 'Aucun exercice'}</div></div></div>`).join('')}
+    </div>`).join('') : '<div class="card empty">Aucun programme</div>'}
+    <button class="btn acc block" id="newprog">+ Créer un programme</button>
     <div class="card" style="margin-top:22px"><h2>Sauvegarde</h2>
       <p class="small mut" style="margin:4px 0 10px">Tes données restent sur ce téléphone. Exporte-les de temps en temps pour ne rien perdre.</p>
       <div class="row"><button class="btn" id="exp" style="flex:1">Exporter</button><button class="btn" id="imp" style="flex:1">Importer</button></div>
       <input type="file" id="impfile" accept="application/json,.json" hidden>
       <button class="btn red block" id="reset" style="margin-top:10px">Tout effacer</button>
     </div>`;
-  app.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { editProg = structuredClone(db.programs.find(p => p.id === b.dataset.edit)); render(); });
-  $('#newprog').onclick = () => { editProg = { id: uid(), name: '', exercises: [ex('', 3, 10)], isNew: true }; render(); };
+  app.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { editProg = structuredClone(db.programs.find(p => p.id === b.dataset.edit)); render(); scrollTo(0, 0); });
+  $('#newprog').onclick = newProgramDlg;
   $('#exp').onclick = exportData;
   $('#imp').onclick = () => $('#impfile').click();
   $('#impfile').onchange = importData;
   $('#reset').onclick = () => confirmDlg('Effacer tous les programmes et tout l’historique ?', () => { db = structuredClone(DEFAULT); save(); render(); toast('Données réinitialisées'); });
 }
 
+// Étape 1 : nom + nombre de jours
+function newProgramDlg() {
+  let n = 3;
+  openDlg(`<h2>Nouveau programme</h2>
+    <label class="small mut" style="display:block;margin-top:12px">Nom du programme</label>
+    <input id="np-name" placeholder="Ex. PPL, Upper / Lower…">
+    <label class="small mut" style="display:block;margin-top:14px">Combien de jours par semaine ?</label>
+    <div class="row" style="justify-content:center;gap:18px;margin-top:8px">
+      <button class="btn step" id="np-minus">−</button><b id="np-n" style="font-size:34px;min-width:40px;text-align:center">${n}</b><button class="btn step" id="np-plus">+</button></div>
+    <div class="row" style="margin-top:16px"><button class="btn" id="np-no" style="flex:1">Annuler</button><button class="btn acc" id="np-ok" style="flex:1">Suivant</button></div>`);
+  const upd = d => { n = Math.min(7, Math.max(1, n + d)); $('#np-n').textContent = n; };
+  $('#np-minus').onclick = () => upd(-1);
+  $('#np-plus').onclick = () => upd(1);
+  $('#np-no').onclick = () => $('#dlg').close();
+  $('#np-ok').onclick = () => {
+    editProg = { id: uid(), name: $('#np-name').value.trim(), isNew: true, days: Array.from({ length: n }, (_, i) => day('', [ex('', 3, 10)])) };
+    $('#dlg').close(); render(); scrollTo(0, 0);
+  };
+}
+
+const restSelect = (val, attrs) => `<select ${attrs}>${[...new Set([...REST_OPTS, val])].sort((a, b) => a - b).map(v => `<option value="${v}" ${v === val ? 'selected' : ''}>${fmtClock(v)}</option>`).join('')}</select>`;
+
+// Étape 2 : chaque jour (nom + exercices)
 function renderEditProg() {
   const p = editProg;
+  $('#title').textContent = p.isNew ? 'Nouveau programme' : 'Modifier';
   $('#hdr-act').innerHTML = `<button class="btn ghost" id="pcancel">Annuler</button>`;
-  app.innerHTML = `<div class="card">
-      <label class="small mut">Nom du programme</label><input id="pname" value="${esc(p.name)}" placeholder="Ex. Haut du corps">
-      <div class="ex-edit small mut" style="margin-top:14px"><span>Exercice</span><span style="text-align:center">Séries</span><span style="text-align:center">Reps</span><span style="text-align:center">Repos (s)</span><span></span></div>
-      ${p.exercises.map((e, i) => `<div class="ex-edit">
-        <input list="exnames" value="${esc(e.name)}" data-i="${i}" data-k="name" placeholder="Nom">
-        <input type="number" inputmode="numeric" value="${e.sets}" data-i="${i}" data-k="sets">
-        <input type="number" inputmode="numeric" value="${e.reps}" data-i="${i}" data-k="reps">
-        <input type="number" inputmode="numeric" value="${e.rest}" data-i="${i}" data-k="rest">
-        <button class="icon" data-rm="${i}">✕</button></div>`).join('')}
-      <datalist id="exnames">${allExerciseNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
-      <button class="btn ghost" id="addrow" style="margin-top:6px">+ Exercice</button>
-    </div>
-    <button class="btn acc block" id="psave">Enregistrer</button>
+  app.innerHTML = `<div class="card"><label class="small mut">Nom du programme</label><input id="pname" value="${esc(p.name)}" placeholder="Ex. PPL, Upper / Lower…"></div>
+    ${p.days.map((d, di) => `<div class="card">
+      <div class="row between"><span class="pill acc">Jour ${di + 1}</span>${p.days.length > 1 ? `<button class="icon" data-rmday="${di}">✕</button>` : ''}</div>
+      <input class="dname" data-di="${di}" value="${esc(d.name)}" placeholder="Nom du jour (Push, Pull, Legs…)" style="margin-top:8px;font-weight:600">
+      <div class="chips">${DAY_NAMES.map(n => `<button class="chip ${d.name === n ? 'on' : ''}" data-chip="${di}">${n}</button>`).join('')}</div>
+      ${d.exercises.map((e, i) => `<div class="exb">
+        <div class="row"><input list="exnames" value="${esc(e.name)}" data-di="${di}" data-i="${i}" data-k="name" placeholder="Exercice ${i + 1}"><button class="icon" data-rm="${di},${i}">✕</button></div>
+        <div class="exf">
+          <label>Séries<input type="number" inputmode="numeric" min="1" value="${e.sets}" data-di="${di}" data-i="${i}" data-k="sets"></label>
+          <label>Reps<input type="number" inputmode="numeric" min="1" value="${e.reps}" data-di="${di}" data-i="${i}" data-k="reps"></label>
+          <label>Repos${restSelect(e.rest || 90, `data-di="${di}" data-i="${i}" data-k="rest"`)}</label>
+        </div></div>`).join('')}
+      <button class="btn ghost" data-addex="${di}">+ Exercice</button>
+    </div>`).join('')}
+    <datalist id="exnames">${allExerciseNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+    <button class="btn block" id="addday">+ Ajouter un jour</button>
+    <button class="btn acc block" id="psave" style="margin-top:12px">Enregistrer le programme</button>
     ${p.isNew ? '' : '<button class="btn red block" id="pdel" style="margin-top:12px">Supprimer le programme</button>'}`;
   $('#pname').oninput = e => p.name = e.target.value;
-  app.querySelectorAll('.ex-edit input').forEach(i => i.oninput = () => { const k = i.dataset.k; p.exercises[i.dataset.i][k] = k === 'name' ? i.value : num(i.value); });
-  app.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { p.exercises.splice(+b.dataset.rm, 1); renderEditProg(); });
-  $('#addrow').onclick = () => { p.exercises.push(ex('', 3, 10)); renderEditProg(); app.querySelectorAll('[data-k=name]').forEach((i, n, all) => n === all.length - 1 && i.focus()); };
+  app.querySelectorAll('.dname').forEach(i => i.oninput = () => p.days[i.dataset.di].name = i.value);
+  app.querySelectorAll('[data-chip]').forEach(b => b.onclick = () => { p.days[b.dataset.chip].name = b.textContent; renderEditProg(); });
+  app.querySelectorAll('.exb [data-k]').forEach(i => i[i.tagName === 'SELECT' ? 'onchange' : 'oninput'] = () => {
+    const k = i.dataset.k; p.days[i.dataset.di].exercises[i.dataset.i][k] = k === 'name' ? i.value : num(i.value);
+  });
+  app.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { const [di, i] = b.dataset.rm.split(','); p.days[di].exercises.splice(i, 1); renderEditProg(); });
+  app.querySelectorAll('[data-rmday]').forEach(b => b.onclick = () => { p.days.splice(+b.dataset.rmday, 1); renderEditProg(); });
+  app.querySelectorAll('[data-addex]').forEach(b => b.onclick = () => {
+    const di = +b.dataset.addex; p.days[di].exercises.push(ex('', 3, 10)); renderEditProg();
+    const ins = app.querySelectorAll(`[data-k=name][data-di="${di}"]`); ins[ins.length - 1].focus();
+  });
+  $('#addday').onclick = () => { p.days.push(day('', [ex('', 3, 10)])); renderEditProg(); app.querySelectorAll('.dname')[p.days.length - 1].focus(); };
   $('#pcancel').onclick = () => { editProg = null; render(); };
   $('#psave').onclick = () => {
-    p.name = p.name.trim() || 'Programme';
-    p.exercises = p.exercises.filter(e => e.name.trim()).map(e => ({ name: e.name.trim(), sets: Math.max(1, e.sets || 3), reps: e.reps || 10, rest: e.rest || 90 }));
+    p.name = p.name.trim() || 'Mon programme';
+    p.days = p.days.map((d, i) => ({ ...d, name: d.name.trim() || `Jour ${i + 1}`,
+      exercises: d.exercises.filter(e => e.name.trim()).map(e => ({ name: e.name.trim(), sets: Math.max(1, e.sets || 3), reps: e.reps || 10, rest: e.rest || 90 })) }));
     delete p.isNew;
     const i = db.programs.findIndex(x => x.id === p.id);
     i >= 0 ? db.programs[i] = p : db.programs.push(p);
-    save(); editProg = null; render(); toast('Programme enregistré');
+    save(); editProg = null; render(); scrollTo(0, 0); toast('Programme enregistré');
   };
   $('#pdel') && ($('#pdel').onclick = () => confirmDlg(`Supprimer « ${p.name} » ?`, () => { db.programs = db.programs.filter(x => x.id !== p.id); save(); editProg = null; render(); }));
+}
+
+// Jour suggéré : celui qui suit le dernier fait dans ce programme
+function nextDay(p) {
+  const last = [...db.sessions].reverse().find(s => s.programId === p.id);
+  const i = last ? p.days.findIndex(d => d.id === last.dayId) : -1;
+  return p.days[(i + 1) % p.days.length]?.id;
+}
+
+/* ---------- Minuteur libre ---------- */
+function timerDlg() {
+  openDlg(`<h2>⏱ Minuteur</h2>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px">
+      ${[30, 45, 60, 90, 120, 180, 240, 300, 600].map(s => `<button class="btn" data-t="${s}">${fmtClock(s)}</button>`).join('')}</div>
+    <label class="small mut" style="display:block;margin-top:14px">Durée perso</label>
+    <div class="row"><input id="t-m" type="number" inputmode="numeric" placeholder="min" min="0"><span>:</span><input id="t-s" type="number" inputmode="numeric" placeholder="sec" min="0"><button class="btn acc" id="t-go">Go</button></div>
+    <button class="btn block" id="t-no" style="margin-top:12px">Fermer</button>`);
+  const go = s => { if (s > 0) { $('#dlg').close(); startRest(s, 'Minuteur'); } };
+  $('#dlg').querySelectorAll('[data-t]').forEach(b => b.onclick = () => go(+b.dataset.t));
+  $('#t-go').onclick = () => go(num($('#t-m').value) * 60 + num($('#t-s').value));
+  $('#t-no').onclick = () => $('#dlg').close();
 }
 
 function exportData() {
@@ -369,7 +460,7 @@ function importData(ev) {
   f.text().then(t => {
     const d = JSON.parse(t);
     if (!Array.isArray(d.programs) || !Array.isArray(d.sessions)) throw 0;
-    confirmDlg(`Remplacer tes données par cette sauvegarde (${d.sessions.length} séances) ?`, () => { db = d; save(); render(); toast('Sauvegarde importée'); });
+    confirmDlg(`Remplacer tes données par cette sauvegarde (${d.sessions.length} séances) ?`, () => { db = d; migrate(); save(); render(); toast('Sauvegarde importée'); });
   }).catch(() => toast('Fichier invalide'));
   ev.target.value = '';
 }
@@ -381,7 +472,7 @@ function renderHistorique() {
   $('#subtitle').textContent = `${list.length} séance${list.length > 1 ? 's' : ''}`;
   if (!list.length) { app.innerHTML = '<div class="empty">Aucune séance pour l’instant.<br>Lance ta première depuis l’onglet Séance.</div>'; return; }
   app.innerHTML = list.map(s => `<details class="card">
-      <summary class="row between"><div><b>${esc(s.name)}</b><div class="small mut">${fmtDate(s.start)} · ${fmtDur((s.end || s.start) - s.start)} · ${doneSets(s)} séries · ${Math.round(volume(s))} kg</div></div><span class="mut">›</span></summary>
+      <summary class="row between"><div><b>${esc(s.name)}</b>${s.program ? ` <span class="small mut">· ${esc(s.program)}</span>` : ''}<div class="small mut">${fmtDate(s.start)} · ${fmtDur((s.end || s.start) - s.start)} · ${doneSets(s)} séries · ${Math.round(volume(s))} kg</div></div><span class="mut">›</span></summary>
       ${s.exercises.map(e => `<div style="margin-top:10px"><b class="small">${esc(e.name)}</b><div class="small mut">${e.sets.map(x => `${x.kg || 0} kg × ${x.reps}`).join(' · ')}</div></div>`).join('')}
       ${s.note ? `<p class="small" style="margin:10px 0 0">📝 ${esc(s.note)}</p>` : ''}
       <div class="row" style="margin-top:10px;gap:8px"><button class="btn" style="flex:1" data-again="${s.id}">Refaire</button><button class="btn red" data-del="${s.id}">Supprimer</button></div>
@@ -390,7 +481,7 @@ function renderHistorique() {
   app.querySelectorAll('[data-again]').forEach(b => b.onclick = () => {
     if (db.active) return toast('Une séance est déjà en cours');
     const s = db.sessions.find(x => x.id === b.dataset.again);
-    db.active = { id: uid(), name: s.name, start: Date.now(), exercises: s.exercises.map(e => ({ name: e.name, rest: e.rest || 90, sets: e.sets.map(x => ({ kg: x.kg, reps: x.reps, done: false })) })) };
+    db.active = { id: uid(), name: s.name, program: s.program, programId: s.programId, dayId: s.dayId, start: Date.now(), exercises: s.exercises.map(e => ({ name: e.name, rest: e.rest || 90, sets: e.sets.map(x => ({ kg: x.kg, reps: x.reps, done: false })) })) };
     save(); tab = 'seance'; render();
   });
 }
