@@ -44,13 +44,13 @@
   .icon{background:none;border:0;color:var(--mut);padding:6px;font-size:20px;line-height:1}
   input,select,textarea{font:inherit;color:var(--txt);background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%}
   input:focus,select:focus,textarea:focus{outline:2px solid var(--acc);border-color:transparent}
-  .set{display:grid;grid-template-columns:28px 1fr 1fr 46px;gap:8px;align-items:center;margin-top:8px}
+  .set{display:grid;grid-template-columns:22px 1fr 1fr 44px 26px;gap:8px;align-items:center;margin-top:8px}
   .set .n{color:var(--mut);text-align:center;font-weight:600}
   .set input{text-align:center;padding:10px 4px;font-size:17px}
   .set.done input{background:#15301f;border-color:#1f4d2e}
   .chk{width:46px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card2);color:var(--mut);font-size:20px}
   .set.done .chk{background:var(--acc);color:#05230f;border-color:var(--acc)}
-  .lbl{display:grid;grid-template-columns:28px 1fr 1fr 46px;gap:8px;font-size:11px;color:var(--mut);text-align:center;margin-top:10px;text-transform:uppercase;letter-spacing:.5px}
+  .lbl{display:grid;grid-template-columns:22px 1fr 1fr 44px 26px;gap:8px;font-size:11px;color:var(--mut);text-align:center;margin-top:10px;text-transform:uppercase;letter-spacing:.5px}
   .set{align-items:start}
   .set .n{padding-top:11px}
   .kgc{display:flex;flex-direction:column;min-width:0}
@@ -96,7 +96,11 @@
   .failp{background:rgba(239,68,68,.12);color:#f87171;font-size:11px;padding:2px 8px;vertical-align:2px}
   .ssgroup{border-left:3px solid var(--warn)}
   .sslbl{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;background:rgba(245,158,11,.15);color:var(--warn);font-size:12px;margin-right:8px;vertical-align:1px}
-  .sssep{border-top:1px dashed #5a4a20;margin:14px 0 12px}
+  .sssep{border-top:1px dashed #5a4a20;margin:16px 0 12px;position:relative;text-align:center;height:0}
+  .unlink{position:relative;top:-12px;background:var(--card);border:1px solid #5a4a20;color:var(--warn);border-radius:99px;padding:3px 10px;font-size:11px}
+  .sslink.mid{margin:-2px 0 -2px;color:var(--warn);border-color:#5a4a20}
+  .delset{background:none;border:0;color:#5b6273;font-size:15px;height:44px;padding:0}
+  .delset:active{color:var(--red)}
   .dots{display:flex;gap:6px;margin:6px 0 4px}
   .dots i{flex:1;height:5px;border-radius:5px;background:var(--line)}
   .dots i.ok{background:var(--acc2)} .dots i.on{background:var(--acc)}
@@ -251,19 +255,23 @@ function renderSeance() {
     const e = a.exercises[ei], prev = lastPerf(e.name), inSS = !!label;
     return `<div class="${inSS ? 'ssin' : 'card'}" data-ex="${ei}">
       <div class="row between"><h3>${label ? `<span class="sslbl">${label}</span>` : ''}${esc(e.name)}${e.fail ? ' <span class="pill failp">🔥 échec</span>' : ''}</h3><button class="icon" data-exmenu="${ei}">⋯</button></div>
-      <div class="lbl"><span>#</span><span class="kgh">${e.bw ? 'lest (kg)' : 'kg'}<button class="bwt ${e.bw ? 'on' : ''}" data-bw="${ei}">🧍 Poids du corps</button></span><span>reps</span><span></span></div>
+      <div class="lbl"><span>#</span><span class="kgh">${e.bw ? 'lest (kg)' : 'kg'}<button class="bwt ${e.bw ? 'on' : ''}" data-bw="${ei}">🧍 Poids du corps</button></span><span>reps</span><span></span><span></span></div>
       ${e.sets.map((s, si) => { const pv = prev?.[si]; return `<div class="set ${s.done ? 'done' : ''}">
         <span class="n">${si + 1}</span>
         <div class="kgc"><input inputmode="decimal" value="${esc(s.kg)}" placeholder="${e.bw ? 'PDC' : esc(pv && !pv.bw ? pv.kg : '0')}" data-f="kg" data-ei="${ei}" data-si="${si}">
           ${pv ? `<small>avant : ${esc(fmtSet(pv))}</small>` : ''}</div>
         <input inputmode="numeric" value="${esc(s.reps)}" placeholder="${e.fail ? 'échec' : '0'}" data-f="reps" data-ei="${ei}" data-si="${si}">
-        <button class="chk" data-done="${ei},${si}">✓</button></div>`; }).join('')}
+        <button class="chk" data-done="${ei},${si}">✓</button>
+        <button class="delset" data-delset="${ei},${si}" aria-label="Supprimer la série">✕</button></div>`; }).join('')}
       <div class="row between" style="margin-top:8px"><button class="btn ghost" data-addset="${ei}">+ Série</button>${e.ss ? '<span class="pill">↓ enchaîne sans repos</span>' : `<button class="pill" style="border:0" data-restnow="${ei}">⏱ Repos ${fmtClock(e.rest || 90)}</button>`}</div>
     </div>`;
   };
-  app.innerHTML = ssGroups(a.exercises).map(g => g.length === 1 ? exCard(g[0])
-    : `<div class="card ssgroup"><span class="sstag">🔗 SUPERSET · ${g.length} exercices</span>${g.map((ei, k) => exCard(ei, 'ABCDEFG'[k])).join('<div class="sssep"></div>')}</div>`).join('') + `
-    <button class="btn block" id="addex" style="margin-top:4px">+ Ajouter un exercice</button>
+  const groups = ssGroups(a.exercises);
+  app.innerHTML = groups.map((g, gi) => (g.length === 1 ? exCard(g[0])
+    : `<div class="card ssgroup"><span class="sstag">🔗 SUPERSET · ${g.length} exercices</span>${g.map((ei, k) => exCard(ei, 'ABCDEFG'[k])
+        + (k < g.length - 1 ? `<div class="sssep"><button class="unlink" data-sslink="${ei}">✂ Séparer</button></div>` : '')).join('')}</div>`)
+    + (gi < groups.length - 1 ? `<button class="sslink mid" data-sslink="${g.at(-1)}">🔗 Faire un superset avec l’exercice suivant</button>` : '')).join('') + `
+    <div class="row" style="gap:8px;margin-top:4px"><button class="btn" id="addex" style="flex:1">+ Exercice</button>${a.exercises.length ? '<button class="btn" id="addss" style="flex:1;color:var(--warn)">🔗 + Exercice en superset</button>' : ''}</div>
     <button class="btn red block" id="cancel" style="margin-top:22px">Abandonner la séance</button>`;
 
   app.querySelectorAll('input[data-f]').forEach(i => i.oninput = () => { a.exercises[i.dataset.ei].sets[i.dataset.si][i.dataset.f] = i.value; save(); });
@@ -278,6 +286,12 @@ function renderSeance() {
     }
     save(); renderSeance();
   });
+  app.querySelectorAll('[data-delset]').forEach(b => b.onclick = () => {
+    const [ei, si] = b.dataset.delset.split(',').map(Number), e = a.exercises[ei];
+    if (e.sets.length === 1) return confirmDlg(`C’était la dernière série : retirer « ${e.name} » de la séance ?`, () => removeEx(ei));
+    e.sets.splice(si, 1); save(); renderSeance();
+  });
+  app.querySelectorAll('[data-sslink]').forEach(b => b.onclick = () => { const e = a.exercises[b.dataset.sslink]; e.ss = !e.ss; save(); renderSeance(); });
   app.querySelectorAll('[data-bw]').forEach(b => b.onclick = () => {
     const e = a.exercises[b.dataset.bw]; e.bw = !e.bw; e.sets.forEach(x => { x.bw = e.bw; if (e.bw) x.kg = ''; }); save(); renderSeance();
   });
@@ -286,7 +300,14 @@ function renderSeance() {
     e.sets.push({ kg: l?.kg ?? '', bw: !!e.bw, reps: l?.reps ?? '', done: false }); save(); renderSeance();
   });
   app.querySelectorAll('[data-exmenu]').forEach(b => b.onclick = () => exMenu(+b.dataset.exmenu));
-  $('#addex').onclick = () => pickExercise(name => { const p = lastPerf(name), bw = !!p?.every(x => x.bw); a.exercises.push({ name, rest: 90, bw, sets: [{ kg: '', bw, reps: p?.[0]?.reps ?? 10, done: false }] }); save(); renderSeance(); });
+  const addEx = linked => pickExercise(name => {
+    const p = lastPerf(name), bw = !!p?.every(x => x.bw), prevEx = a.exercises.at(-1);
+    if (linked && prevEx) prevEx.ss = true;
+    a.exercises.push({ name, rest: 90, bw, sets: Array.from({ length: linked && prevEx ? prevEx.sets.length : 1 }, () => ({ kg: '', bw, reps: p?.[0]?.reps ?? 10, done: false })) });
+    save(); renderSeance();
+  });
+  $('#addex').onclick = () => addEx(false);
+  $('#addss') && ($('#addss').onclick = () => addEx(true));
   $('#cancel').onclick = () => confirmDlg('Abandonner cette séance ? Rien ne sera enregistré.', () => { db.active = null; stopRest(); save(); render(); });
   $('#finish').onclick = finishSession;
   $('#tmr').onclick = timerDlg;
@@ -310,7 +331,13 @@ function exMenu(ei) {
   $('#m-up').onclick = () => { a.exercises.splice(ei - 1, 0, a.exercises.splice(ei, 1)[0]); cleanSS(a.exercises); close(); };
   $('#m-delset').onclick = () => { e.sets.pop(); close(); };
   $('#m-ss') && ($('#m-ss').onclick = () => { e.ss = !e.ss; close(); });
-  $('#m-del').onclick = () => { if (ei && !e.ss) delete a.exercises[ei - 1].ss; a.exercises.splice(ei, 1); cleanSS(a.exercises); save(); $('#dlg').close(); renderSeance(); };
+  $('#m-del').onclick = () => { $('#dlg').close(); removeEx(ei); };
+}
+
+function removeEx(ei) {
+  const a = db.active, e = a.exercises[ei];
+  if (ei && !e.ss) delete a.exercises[ei - 1].ss;
+  a.exercises.splice(ei, 1); cleanSS(a.exercises); save(); renderSeance();
 }
 
 function finishSession() {
@@ -452,7 +479,8 @@ function renderEditProg() {
           <label>${d.exercises[i - 1]?.ss && !e.ss ? 'Repos après' : 'Repos'}${e.ss ? '<span class="sel-off">enchaîner</span>' : restSelect(e.rest || 90, `data-di="${di}" data-i="${i}" data-k="rest"`)}</label>
         </div>
         <button class="sslink fl ${e.fail ? 'on' : ''}" data-fail="${di},${i}">🔥 ${e.fail ? 'Jusqu’à l’échec' : 'Reps jusqu’à l’échec'}</button>
-        ${i < d.exercises.length - 1 ? `<button class="sslink ${e.ss ? 'on' : ''}" data-ss="${di},${i}">🔗 ${e.ss ? 'En superset avec l’exercice suivant' : 'Faire en superset avec le suivant'}</button>` : ''}
+        ${i < d.exercises.length - 1 ? `<button class="sslink ${e.ss ? 'on' : ''}" data-ss="${di},${i}">🔗 ${e.ss ? 'En superset avec l’exercice suivant (toucher pour séparer)' : 'Faire en superset avec le suivant'}</button>`
+          : `<button class="sslink" data-ssadd="${di}">🔗 Ajouter un exercice en superset avec celui-ci</button>`}
         </div>`).join('')}
       <button class="btn ${wiz ? 'block' : 'ghost'}" data-addex="${di}" style="margin-top:10px">+ Ajouter un exercice</button>
     </div>`; }).join('')}
@@ -473,6 +501,11 @@ function renderEditProg() {
   });
   app.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { const [di, i] = b.dataset.rm.split(','); p.days[di].exercises.splice(i, 1); cleanSS(p.days[di].exercises); renderEditProg(); });
   app.querySelectorAll('[data-fail]').forEach(b => b.onclick = () => { const [di, i] = b.dataset.fail.split(','), e = p.days[di].exercises[i]; e.fail = !e.fail; renderEditProg(); });
+  app.querySelectorAll('[data-ssadd]').forEach(b => b.onclick = () => {
+    const di = +b.dataset.ssadd, l = p.days[di].exercises, last = l.at(-1);
+    last.ss = true; l.push(ex('', last.sets, 10, last.rest)); renderEditProg();
+    const ins = app.querySelectorAll(`[data-k=name][data-di="${di}"]`); ins[ins.length - 1].focus();
+  });
   app.querySelectorAll('[data-ss]').forEach(b => b.onclick = () => { const [di, i] = b.dataset.ss.split(','), e = p.days[di].exercises[i]; e.ss = !e.ss; renderEditProg(); });
   app.querySelectorAll('[data-rmday]').forEach(b => b.onclick = () => { p.days.splice(+b.dataset.rmday, 1); renderEditProg(); });
   app.querySelectorAll('[data-addex]').forEach(b => b.onclick = () => {
