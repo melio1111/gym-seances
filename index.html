@@ -77,6 +77,9 @@
   .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
   .chip{background:var(--card2);color:var(--mut);border:1px solid var(--line);border-radius:99px;padding:6px 11px;font-size:13px}
   .chip.on{background:#15301f;color:var(--acc);border-color:#1f4d2e}
+  .dots{display:flex;gap:6px;margin:6px 0 4px}
+  .dots i{flex:1;height:5px;border-radius:5px;background:var(--line)}
+  .dots i.ok{background:var(--acc2)} .dots i.on{background:var(--acc)}
   .step{width:52px;height:52px;font-size:26px;padding:0}
   .chart{width:100%;height:170px;display:block}
   .empty{text-align:center;color:var(--mut);padding:30px 10px}
@@ -115,17 +118,7 @@ const day = (name, exercises) => ({ id: uid(), name, exercises });
 const DAY_NAMES = ['Push', 'Pull', 'Legs', 'Upper', 'Lower', 'Full body', 'Pecs', 'Dos', 'Épaules', 'Bras', 'Cardio'];
 const REST_OPTS = [30, 45, 60, 75, 90, 120, 150, 180, 240, 300];
 
-const DEFAULT = {
-  programs: [
-    { id: uid(), name: 'Push / Pull / Legs', days: [
-      day('Push', [ex('Développé couché',4,8,120), ex('Développé incliné haltères',3,10), ex('Développé militaire',3,8,120), ex('Élévations latérales',3,15,60), ex('Extension triceps poulie',3,12,60)]),
-      day('Pull', [ex('Tractions',4,8,120), ex('Rowing barre',4,8,120), ex('Tirage vertical',3,10), ex('Face pull',3,15,60), ex('Curl haltères',3,12,60)]),
-      day('Legs', [ex('Squat',4,6,150), ex('Soulevé de terre roumain',3,8,120), ex('Presse à cuisses',3,12), ex('Leg curl',3,12,60), ex('Mollets debout',4,15,60)]),
-    ] },
-  ],
-  sessions: [],
-  active: null,
-};
+const DEFAULT = { programs: [], sessions: [], active: null, noSamples: true };
 
 let db;
 try { db = JSON.parse(localStorage.getItem(KEY)) || structuredClone(DEFAULT); } catch { db = structuredClone(DEFAULT); }
@@ -136,6 +129,14 @@ function migrate() {
   if (!old.length) return;
   db.programs = db.programs.filter(p => p.days);
   db.programs.push({ id: uid(), name: 'Mon programme', days: old.map(p => day(p.name, p.exercises || [])) });
+  localStorage.setItem(KEY, JSON.stringify(db));
+}
+// Retire une seule fois les programmes d'exemple créés par les premières versions
+if (!db.noSamples) {
+  const sig = p => p.days.map(d => d.exercises.map(e => e.name).join('|')).join('/');
+  const samples = ['Développé couché|Développé incliné haltères|Développé militaire|Élévations latérales|Extension triceps poulie/Tractions|Rowing barre|Tirage vertical|Face pull|Curl haltères/Squat|Soulevé de terre roumain|Presse à cuisses|Leg curl|Mollets debout'];
+  db.programs = db.programs.filter(p => !samples.includes(sig(p)));
+  db.noSamples = true;
   localStorage.setItem(KEY, JSON.stringify(db));
 }
 const save = () => localStorage.setItem(KEY, JSON.stringify(db));
@@ -198,6 +199,8 @@ function renderSeance() {
     const last = db.sessions.at(-1);
     $('#subtitle').textContent = last ? `Dernière séance : ${fmtDate(last.start)}` : 'Prêt à t’entraîner ?';
     app.innerHTML = `
+      ${db.programs.length ? '' : `<div class="card"><h2>Bienvenue 👋</h2><p class="small mut" style="margin:4px 0 12px">Commence par créer ton programme : son nom, combien de fois par semaine tu vas à la salle, puis les exercices de chaque jour.</p>
+        <button class="btn acc block" id="firstprog">Créer mon programme</button></div>`}
       ${db.programs.map(p => {
         const next = nextDay(p);
         return `<div class="card"><h2>${esc(p.name)}</h2><p class="mut small" style="margin:2px 0 4px">Choisis ton jour : les charges de la dernière fois sont pré-remplies.</p>
@@ -211,6 +214,7 @@ function renderSeance() {
       startSession(p, p?.days.find(d => d.id === did));
     });
     $('#timerbtn').onclick = timerDlg;
+    $('#firstprog') && ($('#firstprog').onclick = () => { tab = 'programmes'; render(); newProgramDlg(); });
     return;
   }
   $('#subtitle').innerHTML = `<span class="timer" id="clock">${fmtDur(Date.now() - a.start)}</span> · ${doneSets(a)} séries · ${Math.round(volume(a))} kg`;
@@ -362,7 +366,7 @@ function newProgramDlg() {
   openDlg(`<h2>Nouveau programme</h2>
     <label class="small mut" style="display:block;margin-top:12px">Nom du programme</label>
     <input id="np-name" placeholder="Ex. PPL, Upper / Lower…">
-    <label class="small mut" style="display:block;margin-top:14px">Combien de jours par semaine ?</label>
+    <label class="small mut" style="display:block;margin-top:14px">Combien de fois par semaine vas-tu à la salle ?</label>
     <div class="row" style="justify-content:center;gap:18px;margin-top:8px">
       <button class="btn step" id="np-minus">−</button><b id="np-n" style="font-size:34px;min-width:40px;text-align:center">${n}</b><button class="btn step" id="np-plus">+</button></div>
     <div class="row" style="margin-top:16px"><button class="btn" id="np-no" style="flex:1">Annuler</button><button class="btn acc" id="np-ok" style="flex:1">Suivant</button></div>`);
@@ -371,7 +375,9 @@ function newProgramDlg() {
   $('#np-plus').onclick = () => upd(1);
   $('#np-no').onclick = () => $('#dlg').close();
   $('#np-ok').onclick = () => {
-    editProg = { id: uid(), name: $('#np-name').value.trim(), isNew: true, days: Array.from({ length: n }, (_, i) => day('', [ex('', 3, 10)])) };
+    const name = $('#np-name').value.trim();
+    if (!name) { $('#np-name').focus(); $('#np-name').placeholder = 'Donne un nom à ton programme'; return; }
+    editProg = { id: uid(), name, isNew: true, step: 0, days: Array.from({ length: n }, (_, i) => day('', [])) };
     $('#dlg').close(); render(); scrollTo(0, 0);
   };
 }
@@ -381,13 +387,20 @@ const restSelect = (val, attrs) => `<select ${attrs}>${[...new Set([...REST_OPTS
 // Étape 2 : chaque jour (nom + exercices)
 function renderEditProg() {
   const p = editProg;
-  $('#title').textContent = p.isNew ? 'Nouveau programme' : 'Modifier';
+  const wiz = p.isNew, last = wiz && p.step === p.days.length - 1;
+  $('#title').textContent = wiz ? p.name : 'Modifier';
+  if (wiz) $('#subtitle').textContent = `Séance ${p.step + 1} sur ${p.days.length}`;
   $('#hdr-act').innerHTML = `<button class="btn ghost" id="pcancel">Annuler</button>`;
-  app.innerHTML = `<div class="card"><label class="small mut">Nom du programme</label><input id="pname" value="${esc(p.name)}" placeholder="Ex. PPL, Upper / Lower…"></div>
-    ${p.days.map((d, di) => `<div class="card">
-      <div class="row between"><span class="pill acc">Jour ${di + 1}</span>${p.days.length > 1 ? `<button class="icon" data-rmday="${di}">✕</button>` : ''}</div>
+  const shown = wiz ? [p.step] : p.days.map((_, i) => i);
+  app.innerHTML = `${wiz ? `<div class="dots">${p.days.map((_, i) => `<i class="${i < p.step ? 'ok' : i === p.step ? 'on' : ''}"></i>`).join('')}</div>`
+      : `<div class="card"><label class="small mut">Nom du programme</label><input id="pname" value="${esc(p.name)}" placeholder="Ex. PPL, Upper / Lower…"></div>`}
+    ${shown.map(di => { const d = p.days[di]; return `<div class="card">
+      <div class="row between"><span class="pill acc">Jour ${di + 1}</span>${!wiz && p.days.length > 1 ? `<button class="icon" data-rmday="${di}">✕</button>` : ''}</div>
+      ${wiz ? '<h2 style="margin-top:10px">Comment s’appelle ce jour ?</h2>' : ''}
       <input class="dname" data-di="${di}" value="${esc(d.name)}" placeholder="Nom du jour (Push, Pull, Legs…)" style="margin-top:8px;font-weight:600">
       <div class="chips">${DAY_NAMES.map(n => `<button class="chip ${d.name === n ? 'on' : ''}" data-chip="${di}">${n}</button>`).join('')}</div>
+      ${wiz ? '<h2 style="margin-top:18px">Exercices</h2>' : ''}
+      ${d.exercises.length ? '' : '<p class="small mut" style="margin:6px 0 0">Aucun exercice pour l’instant.</p>'}
       ${d.exercises.map((e, i) => `<div class="exb">
         <div class="row"><input list="exnames" value="${esc(e.name)}" data-di="${di}" data-i="${i}" data-k="name" placeholder="Exercice ${i + 1}"><button class="icon" data-rm="${di},${i}">✕</button></div>
         <div class="exf">
@@ -395,13 +408,18 @@ function renderEditProg() {
           <label>Reps<input type="number" inputmode="numeric" min="1" value="${e.reps}" data-di="${di}" data-i="${i}" data-k="reps"></label>
           <label>Repos${restSelect(e.rest || 90, `data-di="${di}" data-i="${i}" data-k="rest"`)}</label>
         </div></div>`).join('')}
-      <button class="btn ghost" data-addex="${di}">+ Exercice</button>
-    </div>`).join('')}
+      <button class="btn ${wiz ? 'block' : 'ghost'}" data-addex="${di}" style="margin-top:10px">+ Ajouter un exercice</button>
+    </div>`; }).join('')}
     <datalist id="exnames">${allExerciseNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist>
-    <button class="btn block" id="addday">+ Ajouter un jour</button>
-    <button class="btn acc block" id="psave" style="margin-top:12px">Enregistrer le programme</button>
+    ${wiz ? `<div class="row" style="gap:8px">${p.step ? '<button class="btn" id="wprev" style="flex:1">← Précédent</button>' : ''}
+        ${last ? '<button class="btn acc" id="psave" style="flex:2">Enregistrer le programme</button>' : '<button class="btn acc" id="wnext" style="flex:2">Jour suivant →</button>'}</div>`
+      : `<button class="btn block" id="addday">+ Ajouter un jour</button>
+    <button class="btn acc block" id="psave" style="margin-top:12px">Enregistrer le programme</button>`}
     ${p.isNew ? '' : '<button class="btn red block" id="pdel" style="margin-top:12px">Supprimer le programme</button>'}`;
-  $('#pname').oninput = e => p.name = e.target.value;
+  $('#pname') && ($('#pname').oninput = e => p.name = e.target.value);
+  const go = d => { p.step += d; renderEditProg(); scrollTo(0, 0); };
+  $('#wprev') && ($('#wprev').onclick = () => go(-1));
+  $('#wnext') && ($('#wnext').onclick = () => go(1));
   app.querySelectorAll('.dname').forEach(i => i.oninput = () => p.days[i.dataset.di].name = i.value);
   app.querySelectorAll('[data-chip]').forEach(b => b.onclick = () => { p.days[b.dataset.chip].name = b.textContent; renderEditProg(); });
   app.querySelectorAll('.exb [data-k]').forEach(i => i[i.tagName === 'SELECT' ? 'onchange' : 'oninput'] = () => {
@@ -413,17 +431,17 @@ function renderEditProg() {
     const di = +b.dataset.addex; p.days[di].exercises.push(ex('', 3, 10)); renderEditProg();
     const ins = app.querySelectorAll(`[data-k=name][data-di="${di}"]`); ins[ins.length - 1].focus();
   });
-  $('#addday').onclick = () => { p.days.push(day('', [ex('', 3, 10)])); renderEditProg(); app.querySelectorAll('.dname')[p.days.length - 1].focus(); };
+  $('#addday') && ($('#addday').onclick = () => { p.days.push(day('', [ex('', 3, 10)])); renderEditProg(); app.querySelectorAll('.dname')[p.days.length - 1].focus(); });
   $('#pcancel').onclick = () => { editProg = null; render(); };
-  $('#psave').onclick = () => {
+  $('#psave') && ($('#psave').onclick = () => {
     p.name = p.name.trim() || 'Mon programme';
     p.days = p.days.map((d, i) => ({ ...d, name: d.name.trim() || `Jour ${i + 1}`,
       exercises: d.exercises.filter(e => e.name.trim()).map(e => ({ name: e.name.trim(), sets: Math.max(1, e.sets || 3), reps: e.reps || 10, rest: e.rest || 90 })) }));
-    delete p.isNew;
+    delete p.isNew; delete p.step;
     const i = db.programs.findIndex(x => x.id === p.id);
     i >= 0 ? db.programs[i] = p : db.programs.push(p);
     save(); editProg = null; render(); scrollTo(0, 0); toast('Programme enregistré');
-  };
+  });
   $('#pdel') && ($('#pdel').onclick = () => confirmDlg(`Supprimer « ${p.name} » ?`, () => { db.programs = db.programs.filter(x => x.id !== p.id); save(); editProg = null; render(); }));
 }
 
