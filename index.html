@@ -51,6 +51,13 @@
   .chk{width:46px;height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card2);color:var(--mut);font-size:20px}
   .set.done .chk{background:var(--acc);color:#05230f;border-color:var(--acc)}
   .lbl{display:grid;grid-template-columns:28px 1fr 1fr 46px;gap:8px;font-size:11px;color:var(--mut);text-align:center;margin-top:10px;text-transform:uppercase;letter-spacing:.5px}
+  .set{align-items:start}
+  .set .n{padding-top:11px}
+  .kgc{display:flex;flex-direction:column;min-width:0}
+  .kgc small{font-size:10.5px;color:var(--mut);text-align:center;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .kgh{display:flex;flex-direction:column;align-items:center;gap:4px}
+  .bwt{background:var(--card2);border:1px solid var(--line);color:var(--mut);border-radius:99px;padding:3px 8px;font-size:10.5px;text-transform:none;letter-spacing:0}
+  .bwt.on{background:#15301f;color:var(--acc);border-color:#1f4d2e}
   .prev{font-size:12px;color:var(--mut);margin-top:4px}
   .pill{display:inline-block;background:var(--card2);border-radius:99px;padding:3px 10px;font-size:12px;color:var(--mut)}
   .pill.acc{background:#15301f;color:var(--acc)}
@@ -167,6 +174,7 @@ const volume = s => s.exercises.reduce((a, e) => a + e.sets.filter(x => x.done).
 const doneSets = s => s.exercises.reduce((a, e) => a + e.sets.filter(x => x.done).length, 0);
 function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.append(t); setTimeout(() => t.remove(), 1800); }
 
+const fmtSet = x => `${x.bw ? (num(x.kg) ? `PDC+${x.kg}` : 'PDC') : `${x.kg || 0} kg`} × ${x.reps}`;
 function lastPerf(name) {
   for (let i = db.sessions.length - 1; i >= 0; i--) {
     const e = db.sessions[i].exercises.find(x => x.name.toLowerCase() === name.toLowerCase());
@@ -205,7 +213,8 @@ function startSession(prog, d) {
     id: uid(), name: d ? d.name : 'Séance libre', program: prog?.name, programId: prog?.id, dayId: d?.id, start: Date.now(),
     exercises: (d?.exercises || []).map(e => {
       const prev = lastPerf(e.name);
-      return { name: e.name, rest: e.rest, ss: e.ss, fail: e.fail, sets: Array.from({ length: e.sets }, (_, i) => ({ kg: prev?.[i]?.kg ?? prev?.at(-1)?.kg ?? '', reps: e.fail ? '' : e.reps, done: false })) };
+      const bw = !!prev?.every(x => x.bw);
+      return { name: e.name, rest: e.rest, ss: e.ss, fail: e.fail, bw, sets: Array.from({ length: e.sets }, () => ({ kg: '', bw, reps: e.fail ? '' : e.reps, done: false })) };
     }),
   };
   save(); render();
@@ -242,13 +251,13 @@ function renderSeance() {
     const e = a.exercises[ei], prev = lastPerf(e.name), inSS = !!label;
     return `<div class="${inSS ? 'ssin' : 'card'}" data-ex="${ei}">
       <div class="row between"><h3>${label ? `<span class="sslbl">${label}</span>` : ''}${esc(e.name)}${e.fail ? ' <span class="pill failp">🔥 échec</span>' : ''}</h3><button class="icon" data-exmenu="${ei}">⋯</button></div>
-      ${prev ? `<div class="prev">Dernière fois : ${prev.map(s => `${s.kg || 0}×${s.reps}`).join(' · ')}</div>` : ''}
-      <div class="lbl"><span>#</span><span>kg</span><span>reps</span><span></span></div>
-      ${e.sets.map((s, si) => `<div class="set ${s.done ? 'done' : ''}">
+      <div class="lbl"><span>#</span><span class="kgh">${e.bw ? 'lest (kg)' : 'kg'}<button class="bwt ${e.bw ? 'on' : ''}" data-bw="${ei}">🧍 Poids du corps</button></span><span>reps</span><span></span></div>
+      ${e.sets.map((s, si) => { const pv = prev?.[si]; return `<div class="set ${s.done ? 'done' : ''}">
         <span class="n">${si + 1}</span>
-        <input inputmode="decimal" value="${esc(s.kg)}" placeholder="0" data-f="kg" data-ei="${ei}" data-si="${si}">
+        <div class="kgc"><input inputmode="decimal" value="${esc(s.kg)}" placeholder="${e.bw ? 'PDC' : esc(pv && !pv.bw ? pv.kg : '0')}" data-f="kg" data-ei="${ei}" data-si="${si}">
+          ${pv ? `<small>avant : ${esc(fmtSet(pv))}</small>` : ''}</div>
         <input inputmode="numeric" value="${esc(s.reps)}" placeholder="${e.fail ? 'échec' : '0'}" data-f="reps" data-ei="${ei}" data-si="${si}">
-        <button class="chk" data-done="${ei},${si}">✓</button></div>`).join('')}
+        <button class="chk" data-done="${ei},${si}">✓</button></div>`; }).join('')}
       <div class="row between" style="margin-top:8px"><button class="btn ghost" data-addset="${ei}">+ Série</button>${e.ss ? '<span class="pill">↓ enchaîne sans repos</span>' : `<button class="pill" style="border:0" data-restnow="${ei}">⏱ Repos ${fmtClock(e.rest || 90)}</button>`}</div>
     </div>`;
   };
@@ -260,6 +269,7 @@ function renderSeance() {
   app.querySelectorAll('input[data-f]').forEach(i => i.oninput = () => { a.exercises[i.dataset.ei].sets[i.dataset.si][i.dataset.f] = i.value; save(); });
   app.querySelectorAll('[data-done]').forEach(b => b.onclick = () => {
     const [ei, si] = b.dataset.done.split(',').map(Number), s = a.exercises[ei].sets[si];
+    if (!s.done && s.kg === '' && !a.exercises[ei].bw) { const pv = lastPerf(a.exercises[ei].name)?.[si]; if (pv && !pv.bw) s.kg = pv.kg; }
     s.done = !s.done;
     if (s.done) {
       if (!s.reps) s.reps = 0; navigator.vibrate?.(30);
@@ -268,12 +278,15 @@ function renderSeance() {
     }
     save(); renderSeance();
   });
+  app.querySelectorAll('[data-bw]').forEach(b => b.onclick = () => {
+    const e = a.exercises[b.dataset.bw]; e.bw = !e.bw; e.sets.forEach(x => { x.bw = e.bw; if (e.bw) x.kg = ''; }); save(); renderSeance();
+  });
   app.querySelectorAll('[data-addset]').forEach(b => b.onclick = () => {
     const e = a.exercises[b.dataset.addset], l = e.sets.at(-1);
-    e.sets.push({ kg: l?.kg ?? '', reps: l?.reps ?? '', done: false }); save(); renderSeance();
+    e.sets.push({ kg: l?.kg ?? '', bw: !!e.bw, reps: l?.reps ?? '', done: false }); save(); renderSeance();
   });
   app.querySelectorAll('[data-exmenu]').forEach(b => b.onclick = () => exMenu(+b.dataset.exmenu));
-  $('#addex').onclick = () => pickExercise(name => { const p = lastPerf(name); a.exercises.push({ name, rest: 90, sets: [{ kg: p?.[0]?.kg ?? '', reps: p?.[0]?.reps ?? 10, done: false }] }); save(); renderSeance(); });
+  $('#addex').onclick = () => pickExercise(name => { const p = lastPerf(name), bw = !!p?.every(x => x.bw); a.exercises.push({ name, rest: 90, bw, sets: [{ kg: '', bw, reps: p?.[0]?.reps ?? 10, done: false }] }); save(); renderSeance(); });
   $('#cancel').onclick = () => confirmDlg('Abandonner cette séance ? Rien ne sera enregistré.', () => { db.active = null; stopRest(); save(); render(); });
   $('#finish').onclick = finishSession;
   $('#tmr').onclick = timerDlg;
@@ -526,7 +539,7 @@ function renderHistorique() {
   if (!list.length) { app.innerHTML = '<div class="empty">Aucune séance pour l’instant.<br>Lance ta première depuis l’onglet Séance.</div>'; return; }
   app.innerHTML = list.map(s => `<details class="card">
       <summary class="row between"><div><b>${esc(s.name)}</b>${s.program ? ` <span class="small mut">· ${esc(s.program)}</span>` : ''}<div class="small mut">${fmtDate(s.start)} · ${fmtDur((s.end || s.start) - s.start)} · ${doneSets(s)} séries · ${Math.round(volume(s))} kg</div></div><span class="mut">›</span></summary>
-      ${s.exercises.map(e => `<div style="margin-top:10px"><b class="small">${esc(e.name)}${e.ss ? ' <span class="mut">🔗</span>' : ''}${e.fail ? ' <span class="mut">🔥</span>' : ''}</b><div class="small mut">${e.sets.map(x => `${x.kg || 0} kg × ${x.reps}`).join(' · ')}</div></div>`).join('')}
+      ${s.exercises.map(e => `<div style="margin-top:10px"><b class="small">${esc(e.name)}${e.ss ? ' <span class="mut">🔗</span>' : ''}${e.fail ? ' <span class="mut">🔥</span>' : ''}</b><div class="small mut">${e.sets.map(fmtSet).join(' · ')}</div></div>`).join('')}
       ${s.note ? `<p class="small" style="margin:10px 0 0">📝 ${esc(s.note)}</p>` : ''}
       <div class="row" style="margin-top:10px;gap:8px"><button class="btn" style="flex:1" data-again="${s.id}">Refaire</button><button class="btn red" data-del="${s.id}">Supprimer</button></div>
     </details>`).join('');
@@ -534,7 +547,7 @@ function renderHistorique() {
   app.querySelectorAll('[data-again]').forEach(b => b.onclick = () => {
     if (db.active) return toast('Une séance est déjà en cours');
     const s = db.sessions.find(x => x.id === b.dataset.again);
-    db.active = { id: uid(), name: s.name, program: s.program, programId: s.programId, dayId: s.dayId, start: Date.now(), exercises: s.exercises.map(e => ({ name: e.name, rest: e.rest || 90, ss: e.ss, fail: e.fail, sets: e.sets.map(x => ({ kg: x.kg, reps: x.reps, done: false })) })) };
+    db.active = { id: uid(), name: s.name, program: s.program, programId: s.programId, dayId: s.dayId, start: Date.now(), exercises: s.exercises.map(e => ({ name: e.name, rest: e.rest || 90, ss: e.ss, fail: e.fail, bw: e.sets.every(x => x.bw), sets: e.sets.map(x => ({ kg: x.kg, bw: x.bw, reps: x.reps, done: false })) })) };
     save(); tab = 'seance'; render();
   });
 }
@@ -551,18 +564,20 @@ function renderProgres() {
   if (!names.includes(progEx)) progEx = names[0];
   const points = db.sessions.map(s => {
     const e = s.exercises.find(x => x.name === progEx); if (!e) return null;
-    return { t: s.start, max: Math.max(...e.sets.map(x => num(x.kg))), rm: Math.max(...e.sets.map(x => e1rm(num(x.kg), num(x.reps)))), vol: e.sets.reduce((a, x) => a + num(x.kg) * num(x.reps), 0), sets: e.sets };
+    return { t: s.start, bw: e.sets.every(x => x.bw), reps: Math.max(...e.sets.map(x => num(x.reps))), max: Math.max(...e.sets.map(x => num(x.kg))), rm: Math.max(...e.sets.map(x => e1rm(num(x.kg), num(x.reps)))), vol: e.sets.reduce((a, x) => a + num(x.kg) * num(x.reps), 0), sets: e.sets };
   }).filter(Boolean);
+  const bwEx = points.every(p => p.bw); // exercice au poids du corps : on suit les reps
+  if (bwEx) points.forEach(p => p.max = p.reps);
   const best = points.reduce((b, p) => p.max > b.max ? p : b, points[0]);
   const bestRm = Math.max(...points.map(p => p.rm));
   html += `<div class="card"><select id="exsel">${names.map(n => `<option ${n === progEx ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
     <div class="stats" style="margin-top:10px">
-      <div class="stat" style="background:var(--card2)"><b>${best.max} kg</b><span>record</span></div>
-      <div class="stat" style="background:var(--card2)"><b>${Math.round(bestRm)} kg</b><span>1RM estimé</span></div>
+      <div class="stat" style="background:var(--card2)"><b>${best.max}${bwEx ? '' : ' kg'}</b><span>${bwEx ? 'record reps' : 'record'}</span></div>
+      <div class="stat" style="background:var(--card2)">${bwEx ? `<b>PDC</b><span>poids du corps</span>` : `<b>${Math.round(bestRm)} kg</b><span>1RM estimé</span>`}</div>
       <div class="stat" style="background:var(--card2)"><b>${points.length}</b><span>séances</span></div></div>
-    <h3 style="margin-top:16px">Charge max par séance</h3>${chart(points)}
+    <h3 style="margin-top:16px">${bwEx ? 'Reps max par séance' : 'Charge max par séance'}</h3>${chart(points)}
     <h3 style="margin-top:12px">Dernières séances</h3>
-    ${points.slice(-6).reverse().map(p => `<div class="list-item small"><span class="mut">${fmtDate(p.t)}</span><span>${p.sets.map(x => `${x.kg || 0}×${x.reps}`).join(' · ')}</span></div>`).join('')}
+    ${points.slice(-6).reverse().map(p => `<div class="list-item small"><span class="mut">${fmtDate(p.t)}</span><span>${p.sets.map(fmtSet).join(' · ')}</span></div>`).join('')}
   </div>`;
   app.innerHTML = html;
   $('#exsel').onchange = e => { progEx = e.target.value; renderProgres(); };
